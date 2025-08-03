@@ -1,0 +1,210 @@
+"""Git operations module for interactive cherry-pick."""
+
+import contextlib
+import subprocess
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Optional
+
+from git import Commit, GitCommandError, Repo
+
+
+@dataclass
+class CommitInfo:
+    """Information about a git commit."""
+
+    hash: str
+    short_hash: str
+    message: str
+    author: str
+    author_email: str
+    date: datetime
+    files_changed: list[str]
+    insertions: int
+    deletions: int
+    diff: str
+
+
+@dataclass
+class ConflictInfo:
+    """Information about potential merge conflicts."""
+
+    has_conflicts: bool
+    conflicting_files: list[str]
+    conflict_details: str
+
+
+class GitOperations:
+    """Handles all git operations for the cherry-pick process."""
+
+    def __init__(self, repo_path: str = ".") -> None:
+        """Initialize GitOperations with repository path."""
+        self.repo_path = Path(repo_path)
+        self.repo = Repo(self.repo_path)
+
+    def get_current_branch(self) -> str:
+        """Get the name of the current branch."""
+        return self.repo.active_branch.name
+
+    def get_remote_branches(self) -> list[str]:
+        """Get list of all remote branches."""
+        return [ref.name for ref in self.repo.refs if hasattr(ref, 'remote_name') and ref.remote_name]
+
+    def get_local_branches(self) -> list[str]:
+        """Get list of all local branches."""
+        return [branch.name for branch in self.repo.branches]
+
+    def branch_exists(self, branch_name: str, remote: bool = False) -> bool:
+        """Check if a branch exists locally or remotely."""
+        if remote:
+            return f"origin/{branch_name}" in self.get_remote_branches()
+        return branch_name in self.get_local_branches()
+
+    def create_branch(
+        self, branch_name: str, from_commit: Optional[str] = None
+    ) -> None:
+        """Create a new branch from a specific commit or HEAD."""
+        if from_commit:
+            commit = self.repo.commit(from_commit)
+            self.repo.create_head(branch_name, commit)
+        else:
+            self.repo.create_head(branch_name)
+
+    def checkout_branch(self, branch_name: str) -> None:
+        """Checkout to a specific branch."""
+        self.repo.heads[branch_name].checkout()
+
+    def push_branch(self, branch_name: str, force: bool = False) -> None:
+        """Push a branch to remote."""
+        if force:
+            self.repo.remotes.origin.push(f"{branch_name}:{branch_name}", force=True)
+        else:
+            self.repo.remotes.origin.push(f"{branch_name}:{branch_name}")
+
+    def get_commits_between(
+        self, base_ref: str, head_ref: Optional[str] = None
+    ) -> list[Commit]:
+        """Get all commits between two references."""
+        if head_ref:
+            commits = list(self.repo.iter_commits(f"{base_ref}..{head_ref}"))
+        else:
+            commits = list(self.repo.iter_commits(f"{base_ref}..HEAD"))
+        return commits
+
+    def get_commit_info(self, commit: Commit) -> CommitInfo:
+        """Get detailed information about a commit."""
+        stats = commit.stats.total
+        diff = self._get_commit_diff(commit)
+
+        return CommitInfo(
+            hash=commit.hexsha,
+            short_hash=commit.hexsha[:8],
+            message=str(commit.message).strip(),
+            author=str(commit.author.name) if commit.author.name else "",
+            author_email=str(commit.author.email) if commit.author.email else "",
+            date=commit.authored_datetime,
+            files_changed=list(stats.keys()),
+            insertions=stats.get("insertions", 0),
+            deletions=stats.get("deletions", 0),
+            diff=diff,
+        )
+
+    def _get_commit_diff(self, commit: Commit) -> str:
+        """Get the diff for a specific commit."""
+        if commit.parents:
+            diff = self.repo.git.diff(commit.parents[0].hexsha, commit.hexsha)
+        else:
+            diff = self.repo.git.show(commit.hexsha)
+        return diff
+
+    def check_cherry_pick_conflicts(
+        self, commit_hash: str, target_branch: str
+    ) -> ConflictInfo:
+        """Check if cherry-picking a commit would result in conflicts."""
+        original_branch = self.get_current_branch()
+        temp_branch = f"temp-conflict-check-{commit_hash[:8]}"
+
+        try:
+            self.create_branch(temp_branch, target_branch)
+            self.checkout_branch(temp_branch)
+
+            try:
+                self.repo.git.cherry_pick(commit_hash, no_commit=True)
+                has_conflicts = False
+                conflicting_files = []
+                conflict_details = ""
+            except GitCommandError as e:
+                has_conflicts = True
+                conflicting_files = self._get_conflicting_files()
+                conflict_details = str(e)
+                # Reset the index to clean up the failed cherry-pick
+                with contextlib.suppress(Exception):
+                    self.repo.git.reset("--hard", "HEAD")
+
+            return ConflictInfo(
+                has_conflicts=has_conflicts,
+                conflicting_files=conflicting_files,
+                conflict_details=conflict_details,
+            )
+        finally:
+            self.checkout_branch(original_branch)
+            if temp_branch in self.get_local_branches():
+                self.repo.git.branch("-D", temp_branch)
+
+    def _get_conflicting_files(self) -> list[str]:
+        """Get list of files with merge conflicts."""
+        result = subprocess.run(
+            ["git", "diff", "--name-only", "--diff-filter=U"],
+            cwd=self.repo_path,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode == 0 and result.stdout:
+            return result.stdout.strip().split("\n")
+        return []
+
+    def cherry_pick_commits(
+        self, commit_hashes: list[str], no_commit: bool = False
+    ) -> tuple[bool, str]:
+        """Cherry-pick a list of commits."""
+        try:
+            for commit_hash in commit_hashes:
+                if no_commit:
+                    self.repo.git.cherry_pick(commit_hash, no_commit=True)
+                else:
+                    self.repo.git.cherry_pick(commit_hash)
+            return True, "All commits cherry-picked successfully"
+        except GitCommandError as e:
+            return False, str(e)
+
+    def get_last_tag_for_version(self, version_prefix: str) -> Optional[str]:
+        """Get the last commit for a specific version."""
+        try:
+            commits = list(self.repo.iter_commits("--all"))
+            for commit in commits:
+                if version_prefix in commit.message:
+                    return commit.hexsha
+            return None
+        except Exception:
+            return None
+
+    def fetch_remote(self) -> None:
+        """Fetch from remote repository."""
+        self.repo.remotes.origin.fetch()
+
+    def pull_branch(self, branch_name: str) -> None:
+        """Pull latest changes for a branch."""
+        self.checkout_branch(branch_name)
+        self.repo.remotes.origin.pull()
+
+    def get_pr_info(self, commit: Commit) -> Optional[str]:
+        """Try to extract PR information from commit message."""
+        message = str(commit.message)
+        if "#" in message:
+            import re
+
+            pr_match = re.search(r"#(\d+)", message)
+            if pr_match:
+                return pr_match.group(1)
+        return None
