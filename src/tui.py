@@ -23,6 +23,7 @@ from textual.widgets import (
 
 from src.git_ops import CommitInfo, GitOperations
 from src.github_ops import GitHubOperations
+from src.logger import logger
 from src.version_manager import VersionManager
 
 
@@ -260,12 +261,24 @@ class CherryPickApp(App):
         table.add_columns("✓", "Hash", "Date", "Author", "Message", "Files", "Changes")
         table.cursor_type = "row"
 
-        await self.initialize_repository()
+        # Use call_after_refresh to ensure UI is ready
+        self.call_after_refresh(self.start_initialization)
+
+    def start_initialization(self) -> None:
+        """Start the initialization process."""
+        self.run_worker(self.initialize_repository)
 
     async def initialize_repository(self) -> None:
         """Initialize repository and load commits."""
         try:
+            logger.info("Starting repository initialization")
+            
+            # Fetch from remote first
+            self.update_status("Fetching from remote...")
+            self.git_ops.fetch_remote()
+            
             self.current_branch = self.git_ops.get_current_branch()
+            logger.info(f"Current branch: {self.current_branch}")
             self.update_status(f"Current branch: {self.current_branch}")
 
             result = await self.push_screen_wait(
@@ -273,6 +286,7 @@ class CherryPickApp(App):
                     "Enter base branch (branch to cherry-pick FROM):", "main"
                 )
             )
+            logger.info(f"User selected base branch: {result}")
             if not result:
                 self.exit()
                 return
@@ -285,13 +299,21 @@ class CherryPickApp(App):
                     f"core/{self.current_branch}",
                 )
             )
+            logger.info(f"User selected target branch: {target_result}")
             if not target_result:
                 self.exit()
                 return
 
             self.target_branch = target_result
 
-            if not self.git_ops.branch_exists(self.target_branch):
+            # Check both local and remote for the branch
+            self.update_status(f"Checking branch '{self.target_branch}'...")
+            local_exists = self.git_ops.branch_exists(self.target_branch, remote=False)
+            remote_exists = self.git_ops.branch_exists(self.target_branch, remote=True)
+            
+            logger.info(f"Target branch '{self.target_branch}' - local: {local_exists}, remote: {remote_exists}")
+            
+            if not local_exists and not remote_exists:
                 create = await self.confirm_action(
                     f"Branch '{self.target_branch}' doesn't exist. Create it?"
                 )
@@ -301,15 +323,27 @@ class CherryPickApp(App):
                         self.git_ops.create_branch(self.target_branch, last_commit)
                         self.git_ops.push_branch(self.target_branch)
                         self.update_status(f"Created branch: {self.target_branch}")
+                        logger.info(f"Created new branch: {self.target_branch}")
                     else:
                         self.update_status("Could not find version commit")
+                        logger.error("Could not find version commit")
                         return
                 else:
+                    logger.info("User declined to create branch")
                     return
+            elif remote_exists and not local_exists:
+                # Pull the remote branch
+                self.update_status(f"Pulling remote branch: {self.target_branch}")
+                logger.info(f"Creating local branch from remote: origin/{self.target_branch}")
+                self.git_ops.repo.create_head(self.target_branch, f"origin/{self.target_branch}")
+                self.git_ops.checkout_branch(self.target_branch)
+                self.git_ops.pull_branch(self.target_branch)
+                self.git_ops.checkout_branch(self.current_branch)
 
             await self.load_commits(base_branch)
 
         except Exception as e:
+            logger.error(f"Error during repository initialization: {e}", exc_info=True)
             self.update_status(f"Error: {str(e)}")
 
     def find_last_version_commit(self, base_branch: str) -> Optional[str]:
@@ -322,15 +356,26 @@ class CherryPickApp(App):
     async def load_commits(self, base_branch: str) -> None:
         """Load commits between base branch and HEAD."""
         self.update_status("Loading commits...")
+        logger.info(f"Loading commits from {base_branch} to HEAD")
+        
+        # Get commits from the base branch (what's not in base but is in HEAD)
         commits = self.git_ops.get_commits_between(base_branch)
+        
+        if not commits:
+            # Try with explicit HEAD reference
+            logger.warning("No commits found with default range, trying explicit HEAD")
+            commits = self.git_ops.get_commits_between(base_branch, "HEAD")
 
         self.commits = []
-        for commit in commits:
+        for i, commit in enumerate(commits):
             commit_info = self.git_ops.get_commit_info(commit)
             self.commits.append(commit_info)
+            if i < 5:  # Log first few commits
+                logger.debug(f"Loaded commit: {commit_info.short_hash} - {commit_info.message[:50]}")
 
         self.update_table()
         self.update_status(f"Loaded {len(self.commits)} commits")
+        logger.info(f"Total commits loaded: {len(self.commits)}")
 
     def update_table(self) -> None:
         """Update the commit table."""
@@ -351,8 +396,12 @@ class CherryPickApp(App):
 
     def update_status(self, message: str) -> None:
         """Update status bar."""
-        status_bar = self.query_one("#status-bar", Static)
-        status_bar.update(message)
+        try:
+            status_bar = self.query_one("#status-bar", Static)
+            status_bar.update(message)
+        except Exception:
+            # Status bar might not be ready yet
+            pass
 
     async def action_toggle_selection(self) -> None:
         """Toggle selection of current commit."""

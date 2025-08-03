@@ -9,6 +9,7 @@ import click
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+from src.logger import setup_logging
 from src.tui import main as run_tui
 
 
@@ -23,8 +24,17 @@ from src.tui import main as run_tui
     default=".",
     help="Path to git repository (default: current directory)",
 )
-def main(token: str, repo: str) -> None:
+@click.option(
+    "--debug",
+    is_flag=True,
+    help="Enable debug logging",
+)
+def main(token: str, repo: str, debug: bool) -> None:
     """Interactive TUI for managing cherry-pick workflows."""
+    # Set up logging
+    log_level = "DEBUG" if debug else "INFO"
+    setup_logging(log_level)
+    
     if token:
         os.environ["GITHUB_TOKEN"] = token
 

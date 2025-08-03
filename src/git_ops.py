@@ -9,6 +9,8 @@ from typing import Optional
 
 from git import Commit, GitCommandError, Repo
 
+from .logger import logger
+
 
 @dataclass
 class CommitInfo:
@@ -42,6 +44,7 @@ class GitOperations:
         """Initialize GitOperations with repository path."""
         self.repo_path = Path(repo_path)
         self.repo = Repo(self.repo_path)
+        logger.info(f"Initialized GitOperations for repo: {self.repo_path}")
 
     def get_current_branch(self) -> str:
         """Get the name of the current branch."""
@@ -58,8 +61,12 @@ class GitOperations:
     def branch_exists(self, branch_name: str, remote: bool = False) -> bool:
         """Check if a branch exists locally or remotely."""
         if remote:
-            return f"origin/{branch_name}" in self.get_remote_branches()
-        return branch_name in self.get_local_branches()
+            exists = f"origin/{branch_name}" in self.get_remote_branches()
+            logger.debug(f"Remote branch '{branch_name}' exists: {exists}")
+        else:
+            exists = branch_name in self.get_local_branches()
+            logger.debug(f"Local branch '{branch_name}' exists: {exists}")
+        return exists
 
     def create_branch(
         self, branch_name: str, from_commit: Optional[str] = None
@@ -86,11 +93,24 @@ class GitOperations:
         self, base_ref: str, head_ref: Optional[str] = None
     ) -> list[Commit]:
         """Get all commits between two references."""
-        if head_ref:
-            commits = list(self.repo.iter_commits(f"{base_ref}..{head_ref}"))
-        else:
-            commits = list(self.repo.iter_commits(f"{base_ref}..HEAD"))
-        return commits
+        try:
+            if head_ref:
+                rev_range = f"{base_ref}..{head_ref}"
+            else:
+                rev_range = f"{base_ref}..HEAD"
+            
+            logger.info(f"Getting commits between: {rev_range}")
+            commits = list(self.repo.iter_commits(rev_range))
+            logger.info(f"Found {len(commits)} commits")
+            
+            # Log first few commits for debugging
+            for i, commit in enumerate(commits[:3]):
+                logger.debug(f"Commit {i}: {commit.hexsha[:8]} - {commit.message.strip()[:50]}")
+            
+            return commits
+        except Exception as e:
+            logger.error(f"Error getting commits between {base_ref} and {head_ref}: {e}")
+            return []
 
     def get_commit_info(self, commit: Commit) -> CommitInfo:
         """Get detailed information about a commit."""
@@ -191,7 +211,12 @@ class GitOperations:
 
     def fetch_remote(self) -> None:
         """Fetch from remote repository."""
-        self.repo.remotes.origin.fetch()
+        try:
+            logger.info("Fetching from remote...")
+            self.repo.remotes.origin.fetch()
+            logger.info("Fetch completed")
+        except Exception as e:
+            logger.error(f"Error fetching from remote: {e}")
 
     def pull_branch(self, branch_name: str) -> None:
         """Pull latest changes for a branch."""

@@ -32,6 +32,7 @@ Thumbs.db
 
 # Project specific
 *.log
+logs/
 .mypy_cache/
 .ruff_cache/
 dist/
