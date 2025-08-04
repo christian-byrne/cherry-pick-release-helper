@@ -73,21 +73,30 @@ class GitOperations:
     ) -> None:
         """Create a new branch from a specific commit or HEAD."""
         if from_commit:
+            logger.info(f"Creating branch '{branch_name}' from commit {from_commit[:8]}")
             commit = self.repo.commit(from_commit)
             self.repo.create_head(branch_name, commit)
         else:
+            logger.info(f"Creating branch '{branch_name}' from HEAD")
             self.repo.create_head(branch_name)
 
     def checkout_branch(self, branch_name: str) -> None:
         """Checkout to a specific branch."""
+        logger.info(f"Checking out branch '{branch_name}'")
         self.repo.heads[branch_name].checkout()
 
     def push_branch(self, branch_name: str, force: bool = False) -> None:
         """Push a branch to remote."""
-        if force:
-            self.repo.remotes.origin.push(f"{branch_name}:{branch_name}", force=True)
-        else:
-            self.repo.remotes.origin.push(f"{branch_name}:{branch_name}")
+        logger.info(f"Pushing branch '{branch_name}' to remote{' (force)' if force else ''}")
+        try:
+            if force:
+                self.repo.remotes.origin.push(f"{branch_name}:{branch_name}", force=True)
+            else:
+                self.repo.remotes.origin.push(f"{branch_name}:{branch_name}")
+            logger.info(f"Successfully pushed '{branch_name}'")
+        except Exception as e:
+            logger.error(f"Failed to push branch: {e}")
+            raise
 
     def get_commits_between(
         self, base_ref: str, head_ref: Optional[str] = None
@@ -220,8 +229,10 @@ class GitOperations:
 
     def pull_branch(self, branch_name: str) -> None:
         """Pull latest changes for a branch."""
+        logger.info(f"Pulling latest changes for branch '{branch_name}'")
         self.checkout_branch(branch_name)
         self.repo.remotes.origin.pull()
+        logger.info("Pull completed")
 
     def get_pr_info(self, commit: Commit) -> Optional[str]:
         """Try to extract PR information from commit message."""

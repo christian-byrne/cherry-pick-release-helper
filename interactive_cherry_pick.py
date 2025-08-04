@@ -31,9 +31,9 @@ from src.tui import main as run_tui
 )
 def main(token: str, repo: str, debug: bool) -> None:
     """Interactive TUI for managing cherry-pick workflows."""
-    # Set up logging
+    # Set up logging (enable TUI handler)
     log_level = "DEBUG" if debug else "INFO"
-    setup_logging(log_level)
+    setup_logging(log_level, enable_tui=True)
     
     if token:
         os.environ["GITHUB_TOKEN"] = token

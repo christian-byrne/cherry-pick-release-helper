@@ -23,7 +23,7 @@ from textual.widgets import (
 
 from src.git_ops import CommitInfo, GitOperations
 from src.github_ops import GitHubOperations
-from src.logger import logger
+from src.logger import logger, setup_logging, tui_handler
 from src.version_manager import VersionManager
 
 
@@ -173,7 +173,25 @@ class CherryPickApp(App):
 
     CSS = """
     #commit-table {
-        height: 60%;
+        height: 50%;
+    }
+
+    #log-viewer {
+        height: 20%;
+        background: $boost;
+        border: solid $primary;
+        padding: 0 1;
+        overflow-y: auto;
+    }
+
+    #log-viewer-title {
+        text-style: bold;
+        color: $primary;
+        margin-bottom: 1;
+    }
+
+    .log-line {
+        color: $text-muted;
     }
 
     #commit-details-container {
@@ -244,12 +262,23 @@ class CherryPickApp(App):
         self.selected_commits: set = set()
         self.current_branch = ""
         self.target_branch = ""
+        
+        # Enable TUI logging
+        setup_logging(enable_tui=True)
+        
+        # Set up log callback
+        tui_handler.add_callback(self._on_new_log)
 
     def compose(self) -> ComposeResult:
         """Compose the application layout."""
         yield Header()
         yield Container(
             DataTable(id="commit-table"),
+            Vertical(
+                Label("Recent Activity", id="log-viewer-title"),
+                ScrollableContainer(id="log-viewer"),
+                id="log-container",
+            ),
             Static("", id="status-bar"),
         )
         yield Footer()
@@ -263,6 +292,9 @@ class CherryPickApp(App):
 
         # Use call_after_refresh to ensure UI is ready
         self.call_after_refresh(self.start_initialization)
+        
+        # Initialize log viewer
+        self._update_log_viewer()
 
     def start_initialization(self) -> None:
         """Start the initialization process."""
@@ -410,8 +442,12 @@ class CherryPickApp(App):
             row_idx = table.cursor_row
             if row_idx in self.selected_commits:
                 self.selected_commits.remove(row_idx)
+                logger.info(f"Deselected commit at row {row_idx}")
             else:
                 self.selected_commits.add(row_idx)
+                if row_idx < len(self.commits):
+                    commit = self.commits[row_idx]
+                    logger.info(f"Selected commit {commit.short_hash}: {commit.message[:50]}")
             self.update_table()
             table.cursor_coordinate = (row_idx, 0)
 
@@ -435,25 +471,32 @@ class CherryPickApp(App):
     async def perform_cherry_pick(self, commits: list[CommitInfo]) -> None:
         """Perform the cherry-pick operation."""
         self.update_status("Starting cherry-pick process...")
+        logger.info(f"Starting cherry-pick of {len(commits)} commits")
 
         new_branch = f"cherry-pick-{self.target_branch}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        logger.info(f"Creating cherry-pick branch: {new_branch}")
         self.git_ops.checkout_branch(self.target_branch)
         self.git_ops.create_branch(new_branch)
         self.git_ops.checkout_branch(new_branch)
 
         commit_hashes = [c.hash for c in commits]
+        logger.info(f"Cherry-picking commits: {', '.join([c[:8] for c in commit_hashes])}")
         success, message = self.git_ops.cherry_pick_commits(commit_hashes)
 
         if success:
+            logger.info("Cherry-pick completed successfully")
             self.update_status("Cherry-pick successful. Running tests...")
             test_success = await self.run_tests()
 
             if test_success:
+                logger.info("All tests passed")
                 self.update_status("Tests passed. Creating PR...")
                 await self.create_cherry_pick_pr(commits, new_branch)
             else:
+                logger.error("Tests failed")
                 self.update_status("Tests failed. Please fix issues before proceeding.")
         else:
+            logger.error(f"Cherry-pick failed: {message}")
             self.update_status(f"Cherry-pick failed: {message}")
 
     async def run_tests(self) -> bool:
@@ -602,6 +645,30 @@ class CherryPickApp(App):
     async def action_quit(self) -> None:
         """Quit the application."""
         self.exit()
+    
+    def _on_new_log(self, message: str) -> None:
+        """Handle new log message."""
+        # Update log viewer on main thread
+        self.call_from_thread(self._update_log_viewer)
+    
+    def _update_log_viewer(self) -> None:
+        """Update the log viewer with recent logs."""
+        try:
+            log_viewer = self.query_one("#log-viewer", ScrollableContainer)
+            log_viewer.remove_children()
+            
+            # Get recent logs
+            recent_logs = tui_handler.get_recent_logs()
+            
+            # Add each log as a label
+            for log_line in recent_logs:
+                log_viewer.mount(Label(log_line, classes="log-line"))
+            
+            # Scroll to bottom
+            log_viewer.scroll_end(animate=False)
+        except Exception:
+            # Log viewer might not be ready yet
+            pass
 
 
 def main() -> None:
