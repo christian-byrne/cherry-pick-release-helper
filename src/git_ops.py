@@ -53,15 +53,15 @@ class GitOperations:
     def get_remote_branches(self) -> list[str]:
         """Get list of all remote branches."""
         remote_branches = []
-        for ref in self.repo.refs:
+        for ref in list(self.repo.refs):
             # Check if it's a remote reference by looking at the path
-            if ref.path.startswith('refs/remotes/'):
+            if ref.path.startswith("refs/remotes/"):
                 remote_branches.append(ref.name)
         return remote_branches
 
     def get_local_branches(self) -> list[str]:
         """Get list of all local branches."""
-        return [branch.name for branch in self.repo.branches]
+        return [branch.name for branch in list(self.repo.branches)]
 
     def branch_exists(self, branch_name: str, remote: bool = False) -> bool:
         """Check if a branch exists locally or remotely."""
@@ -78,7 +78,9 @@ class GitOperations:
     ) -> None:
         """Create a new branch from a specific commit or HEAD."""
         if from_commit:
-            logger.info(f"Creating branch '{branch_name}' from commit {from_commit[:8]}")
+            logger.info(
+                f"Creating branch '{branch_name}' from commit {from_commit[:8]}"
+            )
             commit = self.repo.commit(from_commit)
             self.repo.create_head(branch_name, commit)
         else:
@@ -92,10 +94,14 @@ class GitOperations:
 
     def push_branch(self, branch_name: str, force: bool = False) -> None:
         """Push a branch to remote."""
-        logger.info(f"Pushing branch '{branch_name}' to remote{' (force)' if force else ''}")
+        logger.info(
+            f"Pushing branch '{branch_name}' to remote{' (force)' if force else ''}"
+        )
         try:
             if force:
-                self.repo.remotes.origin.push(f"{branch_name}:{branch_name}", force=True)
+                self.repo.remotes.origin.push(
+                    f"{branch_name}:{branch_name}", force=True
+                )
             else:
                 self.repo.remotes.origin.push(f"{branch_name}:{branch_name}")
             logger.info(f"Successfully pushed '{branch_name}'")
@@ -108,22 +114,23 @@ class GitOperations:
     ) -> list[Commit]:
         """Get all commits between two references."""
         try:
-            if head_ref:
-                rev_range = f"{base_ref}..{head_ref}"
-            else:
-                rev_range = f"{base_ref}..HEAD"
-            
+            rev_range = f"{base_ref}..{head_ref}" if head_ref else f"{base_ref}..HEAD"
+
             logger.info(f"Getting commits between: {rev_range}")
             commits = list(self.repo.iter_commits(rev_range))
             logger.info(f"Found {len(commits)} commits")
-            
+
             # Log first few commits for debugging
             for i, commit in enumerate(commits[:3]):
-                logger.debug(f"Commit {i}: {commit.hexsha[:8]} - {commit.message.strip()[:50]}")
-            
+                logger.debug(
+                    f"Commit {i}: {commit.hexsha[:8]} - {str(commit.message).strip()[:50]}"
+                )
+
             return commits
         except Exception as e:
-            logger.error(f"Error getting commits between {base_ref} and {head_ref}: {e}")
+            logger.error(
+                f"Error getting commits between {base_ref} and {head_ref}: {e}"
+            )
             return []
 
     def get_commit_info(self, commit: Commit) -> CommitInfo:
@@ -150,7 +157,7 @@ class GitOperations:
             diff = self.repo.git.diff(commit.parents[0].hexsha, commit.hexsha)
         else:
             diff = self.repo.git.show(commit.hexsha)
-        return diff
+        return str(diff)
 
     def check_cherry_pick_conflicts(
         self, commit_hash: str, target_branch: str
@@ -221,6 +228,31 @@ class GitOperations:
                     return commit.hexsha
             return None
         except Exception:
+            return None
+
+    def find_version_tag(self, version: str) -> Optional[str]:
+        """Find a tag that matches the given version."""
+        try:
+            # Try different tag formats
+            tag_patterns = [
+                version,
+                f"v{version}",
+                f"V{version}",
+                f"{version}.0",
+                f"v{version}.0",
+                f"V{version}.0",
+            ]
+
+            for tag in self.repo.tags:
+                tag_name = tag.name
+                if tag_name in tag_patterns:
+                    logger.info(f"Found tag '{tag_name}' for version {version}")
+                    return tag.commit.hexsha
+
+            logger.debug(f"No tag found for version {version}")
+            return None
+        except Exception as e:
+            logger.error(f"Error searching for version tag: {e}")
             return None
 
     def fetch_remote(self) -> None:

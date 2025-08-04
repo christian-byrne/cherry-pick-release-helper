@@ -12,10 +12,11 @@ class GitHubOperations:
 
     def __init__(self, token: Optional[str] = None) -> None:
         """Initialize GitHub operations."""
-        self.token = token or os.environ.get("GITHUB_TOKEN")
+        # Support both GH_TOKEN and GITHUB_TOKEN environment variables
+        self.token = token or os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
         if not self.token:
             raise ValueError(
-                "GitHub token required. Set GITHUB_TOKEN environment variable."
+                "GitHub token required. Set GH_TOKEN or GITHUB_TOKEN environment variable."
             )
         self.github = Github(self.token)
 
