@@ -315,7 +315,7 @@ class CherryPickApp(App):
 
             result = await self.push_screen_wait(
                 BranchInputModal(
-                    "Enter base branch (branch to cherry-pick FROM):", "main"
+                    "Enter base branch with new commits (e.g., main):", "main"
                 )
             )
             logger.info(f"User selected base branch: {result}")
@@ -327,8 +327,8 @@ class CherryPickApp(App):
 
             target_result = await self.push_screen_wait(
                 BranchInputModal(
-                    "Enter target branch pattern (e.g., core/1.24):",
-                    f"core/{self.current_branch}",
+                    "Enter core branch to cherry-pick TO (e.g., core/1.24):",
+                    "core/1.24",
                 )
             )
             logger.info(f"User selected target branch: {target_result}")
@@ -368,10 +368,13 @@ class CherryPickApp(App):
                 self.update_status(f"Pulling remote branch: {self.target_branch}")
                 logger.info(f"Creating local branch from remote: origin/{self.target_branch}")
                 self.git_ops.repo.create_head(self.target_branch, f"origin/{self.target_branch}")
-                self.git_ops.checkout_branch(self.target_branch)
-                self.git_ops.pull_branch(self.target_branch)
-                self.git_ops.checkout_branch(self.current_branch)
+                # Don't checkout back - we'll checkout to target branch below
 
+            # Now we need to checkout the core branch and load commits from main
+            logger.info(f"Switching to target branch '{self.target_branch}' to load commits")
+            self.git_ops.checkout_branch(self.target_branch)
+            
+            # Load commits that are in base_branch but NOT in current (core) branch
             await self.load_commits(base_branch)
 
         except Exception as e:
@@ -386,17 +389,17 @@ class CherryPickApp(App):
         return None
 
     async def load_commits(self, base_branch: str) -> None:
-        """Load commits between base branch and HEAD."""
-        self.update_status("Loading commits...")
-        logger.info(f"Loading commits from {base_branch} to HEAD")
+        """Load commits that are in base branch but NOT in current branch."""
+        self.update_status(f"Loading commits from {base_branch} that aren't in {self.target_branch}...")
+        logger.info(f"Loading commits: {base_branch} that are NOT in HEAD ({self.target_branch})")
         
-        # Get commits from the base branch (what's not in base but is in HEAD)
-        commits = self.git_ops.get_commits_between(base_branch)
+        # Get commits that are in base_branch but NOT in current HEAD (core branch)
+        # This is the opposite of what we had before!
+        commits = self.git_ops.get_commits_between("HEAD", base_branch)
         
         if not commits:
-            # Check if we're on the same branch or if base is ahead
-            logger.warning(f"No commits found between {base_branch} and HEAD")
-            logger.info("This could mean: 1) No new commits, 2) Base branch is ahead, or 3) Already on base branch")
+            logger.warning(f"No new commits found in {base_branch} that aren't already in {self.target_branch}")
+            logger.info("This means the core branch is up to date with main")
 
         self.commits = []
         for i, commit in enumerate(commits):
@@ -406,7 +409,7 @@ class CherryPickApp(App):
                 logger.debug(f"Loaded commit: {commit_info.short_hash} - {commit_info.message[:50]}")
 
         self.update_table()
-        self.update_status(f"Loaded {len(self.commits)} commits")
+        self.update_status(f"Loaded {len(self.commits)} commits from {base_branch} not in {self.target_branch}")
         logger.info(f"Total commits loaded: {len(self.commits)}")
 
     def update_table(self) -> None:
@@ -636,6 +639,8 @@ class CherryPickApp(App):
 
     async def confirm_action(self, message: str) -> bool:
         """Show confirmation dialog."""
+        # For now, auto-confirm branch creation
+        logger.info(f"Auto-confirming: {message}")
         return True
 
     async def action_refresh(self) -> None:
