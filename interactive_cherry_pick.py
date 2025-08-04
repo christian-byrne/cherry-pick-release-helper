@@ -9,8 +9,8 @@ import click
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from src.logger import setup_logging
-from src.tui import main as run_tui
+from src.interactive_cli import main as run_cli
+from src.logger import logger, setup_logging
 
 
 @click.command()
@@ -34,7 +34,7 @@ def main(token: str, repo: str, debug: bool) -> None:
     # Set up logging (enable TUI handler)
     log_level = "DEBUG" if debug else "INFO"
     setup_logging(log_level, enable_tui=True)
-    
+
     if token:
         os.environ["GITHUB_TOKEN"] = token
 
@@ -45,7 +45,7 @@ def main(token: str, repo: str, debug: bool) -> None:
         logger.info(f"Changed to repository directory: {repo_path}")
 
     try:
-        run_tui()
+        run_cli()
     except KeyboardInterrupt:
         click.echo("\nExiting...")
         sys.exit(0)
