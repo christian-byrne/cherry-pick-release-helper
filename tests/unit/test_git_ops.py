@@ -49,17 +49,17 @@ class TestGitOperations:
         mock_remote_ref1 = Mock()
         mock_remote_ref1.path = "refs/remotes/origin/main"
         mock_remote_ref1.name = "origin/main"
-        
+
         mock_remote_ref2 = Mock()
         mock_remote_ref2.path = "refs/remotes/origin/develop"
         mock_remote_ref2.name = "origin/develop"
-        
+
         mock_local_ref = Mock()
         mock_local_ref.path = "refs/heads/feature"
         mock_local_ref.name = "feature"
-        
+
         git_ops.repo.refs = [mock_remote_ref1, mock_remote_ref2, mock_local_ref]
-        
+
         branches = git_ops.get_remote_branches()
         assert len(branches) == 2
         assert "origin/main" in branches
@@ -114,7 +114,16 @@ class TestGitOperations:
 
     def test_get_commits_between(self, git_ops):
         """Test getting commits between references."""
-        mock_commits = [Mock(spec=Commit), Mock(spec=Commit)]
+        # Create proper mock commits with required attributes
+        mock_commit1 = Mock(spec=Commit)
+        mock_commit1.hexsha = "abcdef1234567890"
+        mock_commit1.message = "Test commit 1"
+
+        mock_commit2 = Mock(spec=Commit)
+        mock_commit2.hexsha = "1234567890abcdef"
+        mock_commit2.message = "Test commit 2"
+
+        mock_commits = [mock_commit1, mock_commit2]
         git_ops.repo.iter_commits.return_value = mock_commits
 
         commits = git_ops.get_commits_between("main", "develop")

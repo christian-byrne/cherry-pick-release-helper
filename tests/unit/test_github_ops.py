@@ -29,9 +29,13 @@ class TestGitHubOperations:
         ops = GitHubOperations(token="explicit-token")
         assert ops.token == "explicit-token"
 
-    def test_init_without_token_raises_error(self):
+    def test_init_without_token_raises_error(self, monkeypatch):
         """Test initialization without token raises error."""
-        with pytest.raises(ValueError, match="GitHub token required"):
+        # Ensure both tokens are unset
+        monkeypatch.delenv("GH_TOKEN", raising=False)
+        monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+        
+        with pytest.raises(ValueError, match="GitHub token required. Set GH_TOKEN or GITHUB_TOKEN"):
             GitHubOperations()
 
     def test_create_pull_request_success(self, github_ops, mock_github):
