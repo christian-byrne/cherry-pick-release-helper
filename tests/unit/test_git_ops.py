@@ -43,6 +43,29 @@ class TestGitOperations:
         """Test getting current branch name."""
         assert git_ops.get_current_branch() == "main"
 
+    def test_get_remote_branches(self, git_ops):
+        """Test getting list of remote branches."""
+        # Create mock remote refs
+        mock_remote_ref1 = Mock()
+        mock_remote_ref1.path = "refs/remotes/origin/main"
+        mock_remote_ref1.name = "origin/main"
+        
+        mock_remote_ref2 = Mock()
+        mock_remote_ref2.path = "refs/remotes/origin/develop"
+        mock_remote_ref2.name = "origin/develop"
+        
+        mock_local_ref = Mock()
+        mock_local_ref.path = "refs/heads/feature"
+        mock_local_ref.name = "feature"
+        
+        git_ops.repo.refs = [mock_remote_ref1, mock_remote_ref2, mock_local_ref]
+        
+        branches = git_ops.get_remote_branches()
+        assert len(branches) == 2
+        assert "origin/main" in branches
+        assert "origin/develop" in branches
+        assert "feature" not in branches
+
     def test_get_local_branches(self, git_ops):
         """Test getting list of local branches."""
         branches = git_ops.get_local_branches()

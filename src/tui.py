@@ -394,9 +394,9 @@ class CherryPickApp(App):
         commits = self.git_ops.get_commits_between(base_branch)
         
         if not commits:
-            # Try with explicit HEAD reference
-            logger.warning("No commits found with default range, trying explicit HEAD")
-            commits = self.git_ops.get_commits_between(base_branch, "HEAD")
+            # Check if we're on the same branch or if base is ahead
+            logger.warning(f"No commits found between {base_branch} and HEAD")
+            logger.info("This could mean: 1) No new commits, 2) Base branch is ahead, or 3) Already on base branch")
 
         self.commits = []
         for i, commit in enumerate(commits):

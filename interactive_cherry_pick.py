@@ -39,7 +39,10 @@ def main(token: str, repo: str, debug: bool) -> None:
         os.environ["GITHUB_TOKEN"] = token
 
     if repo != ".":
-        os.chdir(repo)
+        # Convert to absolute path before changing directory
+        repo_path = Path(repo).resolve()
+        os.chdir(repo_path)
+        logger.info(f"Changed to repository directory: {repo_path}")
 
     try:
         run_tui()

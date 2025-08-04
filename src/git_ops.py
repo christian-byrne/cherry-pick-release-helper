@@ -52,7 +52,12 @@ class GitOperations:
 
     def get_remote_branches(self) -> list[str]:
         """Get list of all remote branches."""
-        return [ref.name for ref in self.repo.refs if hasattr(ref, 'remote_name') and ref.remote_name]
+        remote_branches = []
+        for ref in self.repo.refs:
+            # Check if it's a remote reference by looking at the path
+            if ref.path.startswith('refs/remotes/'):
+                remote_branches.append(ref.name)
+        return remote_branches
 
     def get_local_branches(self) -> list[str]:
         """Get list of all local branches."""
